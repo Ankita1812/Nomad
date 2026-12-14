@@ -1,0 +1,15 @@
+{
+  "name": "nomad-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=@nomad/web run dev",
+    "build": "npm --workspace=@nomad/core run build && npm --workspace=@nomad/web run build",
+    "test:core": "npm --workspace=@nomad/core run test",
+    "typecheck": "npm --workspace=@nomad/core run typecheck && npm --workspace=@nomad/web run typecheck"
+  }
+}

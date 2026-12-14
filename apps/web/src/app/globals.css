@@ -1,0 +1,371 @@
+@import "tailwindcss";
+
+:root {
+  /* Serene Twilight Horizon (Default Dark) */
+  --nomad-void: #07111e;
+  --nomad-midnight: #0c1b2e;
+  --nomad-navy: #12253f;
+  --nomad-fg: #eef6fb;
+  --nomad-fg-muted: #94a9be;
+  --nomad-cyan: #38bdf8;
+  --nomad-mint: #2dd4bf;
+  --nomad-sage: #6ee7b7;
+  --nomad-blue: #60a5fa;
+  --nomad-violet: #a5b4fc;
+  --nomad-coral: #fda4af;
+  --nomad-sand: #fde68a;
+  --nomad-emerald: #34d399;
+  --nomad-amber: #fbbf24;
+  --font-inter: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  --font-space-grotesk: 'Space Grotesk', 'SF Pro Display', 'Avenir Next', 'Segoe UI', sans-serif;
+  --font-jetbrains-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Monaco, monospace;
+}
+
+html[data-theme='light'] {
+  /* Coastal Morning Mist (Peaceful Light) */
+  --nomad-void: #f2f7fa;
+  --nomad-midnight: #ffffff;
+  --nomad-navy: #e7f1f6;
+  --nomad-fg: #0f2336;
+  --nomad-fg-muted: #4b647d;
+  --nomad-cyan: #0284c7;
+  --nomad-mint: #0d9488;
+  --nomad-sage: #059669;
+  --nomad-blue: #2563eb;
+  --nomad-violet: #6366f1;
+  --nomad-coral: #e11d48;
+  --nomad-sand: #d97706;
+  --nomad-emerald: #059669;
+  --nomad-amber: #d97706;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--nomad-void);
+  color: var(--nomad-fg);
+  font-family: var(--font-inter);
+  min-height: 100%;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.font-display {
+  font-family: var(--font-space-grotesk);
+}
+
+.font-mono-telemetry {
+  font-family: var(--font-jetbrains-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Futuristic mission-control glassmorphism */
+.glass-panel {
+  background: linear-gradient(
+    145deg,
+    rgba(16, 33, 56, 0.74) 0%,
+    rgba(10, 22, 39, 0.66) 100%
+  );
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(45, 212, 191, 0.22);
+  box-shadow:
+    0 20px 50px rgba(3, 10, 22, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.glass-panel-glow {
+  background: linear-gradient(
+    145deg,
+    rgba(18, 38, 65, 0.84) 0%,
+    rgba(10, 24, 44, 0.76) 100%
+  );
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  box-shadow:
+    0 0 36px rgba(45, 212, 191, 0.14),
+    0 24px 60px rgba(3, 10, 22, 0.5),
+    inset 0 1px 0 rgba(110, 231, 183, 0.16);
+}
+
+/* Serene travel aurora & atmospheric nature backdrop */
+.cosmic-grid-bg {
+  background-image:
+    linear-gradient(180deg, rgba(7, 17, 30, 0.36) 0%, rgba(7, 17, 30, 0.56) 100%),
+    radial-gradient(circle at 16% 12%, rgba(45, 212, 191, 0.12) 0%, transparent 45%),
+    radial-gradient(circle at 54% 0%, rgba(56, 189, 248, 0.1) 0%, transparent 52%),
+    url('/images/nature-twilight.jpg');
+  background-size: cover, 100% 100%, 100% 100%, cover;
+  background-position: center, center, center, center;
+  background-attachment: fixed;
+}
+
+/* Peaceful Daylight (Sunlit Coral, Warm Sand & Emerald) overrides */
+html[data-theme='light'] .cosmic-grid-bg {
+  background-image:
+    linear-gradient(180deg, rgba(255, 247, 237, 0.18) 0%, rgba(254, 242, 232, 0.34) 100%),
+    radial-gradient(circle at 14% 12%, rgba(16, 185, 129, 0.12) 0%, transparent 44%),
+    radial-gradient(circle at 86% 14%, rgba(249, 115, 22, 0.14) 0%, transparent 45%),
+    radial-gradient(circle at 52% 88%, rgba(244, 63, 94, 0.1) 0%, transparent 48%),
+    url('/images/nature-morning.jpg');
+  background-size: cover, 100% 100%, 100% 100%, 100% 100%, cover;
+  background-position: center, center, center, center, center;
+  background-attachment: fixed;
+}
+
+html[data-theme='light'] .glass-panel {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 250, 240, 0.84) 0%,
+    rgba(254, 242, 235, 0.8) 52%,
+    rgba(238, 252, 245, 0.8) 100%
+  );
+  border: 1px solid rgba(234, 88, 12, 0.22);
+  box-shadow:
+    0 14px 36px rgba(154, 52, 18, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+html[data-theme='light'] .glass-panel-glow {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 246, 232, 0.88) 0%,
+    rgba(254, 236, 232, 0.85) 54%,
+    rgba(232, 252, 244, 0.84) 100%
+  );
+  border: 1px solid rgba(249, 115, 22, 0.34);
+  box-shadow:
+    0 16px 40px rgba(249, 115, 22, 0.12),
+    0 6px 18px rgba(13, 148, 136, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+html[data-theme='light'] .text-white:not([class*="from-"]):not([class*="bg-teal-"]):not([class*="bg-sky-"]):not([class*="bg-cyan-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]) {
+  color: #0f2336;
+}
+html[data-theme='light'] .text-slate-100 { color: #0f2336; }
+html[data-theme='light'] .text-slate-200 { color: #1e3a52; }
+html[data-theme='light'] .text-slate-300 { color: #334e68; }
+html[data-theme='light'] .text-slate-400 { color: #526d85; }
+html[data-theme='light'] .text-slate-500 { color: #647d94; }
+
+html[data-theme='light'] .text-cyan-100,
+html[data-theme='light'] .text-cyan-200,
+html[data-theme='light'] .text-cyan-300,
+html[data-theme='light'] .text-cyan-300\/90,
+html[data-theme='light'] .text-cyan-400 { color: #0369a1; }
+
+html[data-theme='light'] .text-teal-100,
+html[data-theme='light'] .text-teal-200,
+html[data-theme='light'] .text-teal-300,
+html[data-theme='light'] .text-teal-300\/85,
+html[data-theme='light'] .text-teal-300\/90,
+html[data-theme='light'] .text-teal-400 { color: #0f766e; }
+
+html[data-theme='light'] .text-sky-200,
+html[data-theme='light'] .text-sky-300,
+html[data-theme='light'] .text-sky-400 { color: #0284c7; }
+
+html[data-theme='light'] .text-emerald-100,
+html[data-theme='light'] .text-emerald-200,
+html[data-theme='light'] .text-emerald-300,
+html[data-theme='light'] .text-emerald-400 { color: #047857; }
+
+html[data-theme='light'] .text-amber-100,
+html[data-theme='light'] .text-amber-200,
+html[data-theme='light'] .text-amber-300,
+html[data-theme='light'] .text-amber-400 { color: #b45309; }
+
+html[data-theme='light'] .text-rose-100,
+html[data-theme='light'] .text-rose-200,
+html[data-theme='light'] .text-rose-300,
+html[data-theme='light'] .text-rose-400 { color: #be123c; }
+
+html[data-theme='light'] .text-violet-100,
+html[data-theme='light'] .text-violet-200,
+html[data-theme='light'] .text-violet-300,
+html[data-theme='light'] .text-violet-400 { color: #4338ca; }
+
+html[data-theme='light'] .text-blue-100,
+html[data-theme='light'] .text-blue-200,
+html[data-theme='light'] .text-blue-300,
+html[data-theme='light'] .text-blue-400 { color: #1d4ed8; }
+
+/* Peaceful Light Surfaces & Inputs */
+html[data-theme='light'] .nomad-sidebar,
+html[data-theme='light'] .md\:bg-\[\#050a18\]\/85 {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 247, 236, 0.92) 0%,
+    rgba(254, 238, 232, 0.9) 52%,
+    rgba(236, 252, 245, 0.92) 100%
+  ) !important;
+  border-color: rgba(249, 115, 22, 0.22) !important;
+  box-shadow: 4px 0 28px rgba(154, 52, 18, 0.08);
+}
+
+html[data-theme='light'] .nomad-nav-active {
+  background: linear-gradient(
+    90deg,
+    #f97316 0%,
+    #e11d48 100%
+  ) !important;
+  border-color: rgba(225, 29, 72, 0.5) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 18px rgba(249, 115, 22, 0.28);
+}
+html[data-theme='light'] .nomad-nav-active svg {
+  color: #ffffff !important;
+}
+
+.globe-overlay-tray {
+  background-color: rgba(7, 17, 34, 0.8);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+html[data-theme='light'] .globe-overlay-tray,
+html[data-theme='light'] .bg-\[\#050a18\]\/75,
+html[data-theme='light'] .bg-\[\#050a18\]\/80,
+html[data-theme='light'] .bg-\[\#050a18\]\/85,
+html[data-theme='light'] .bg-\[\#050a18\]\/90,
+html[data-theme='light'] .bg-\[\#050a18\]\/95,
+html[data-theme='light'] .bg-\[\#060c1f\]\/95 {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 248, 236, 0.92) 0%,
+    rgba(254, 239, 234, 0.92) 100%
+  ) !important;
+  border-color: rgba(249, 115, 22, 0.28) !important;
+  box-shadow: 0 8px 24px rgba(180, 83, 9, 0.12);
+}
+
+html[data-theme='light'] .bg-cyan-400 {
+  background: linear-gradient(135deg, #f97316 0%, #e11d48 100%);
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] .bg-cyan-400\/15 { background-color: rgba(124, 58, 237, 0.14); }
+html[data-theme='light'] .bg-teal-400\/15 { background-color: rgba(249, 115, 22, 0.16); }
+html[data-theme='light'] .bg-emerald-400\/15 { background-color: rgba(5, 150, 105, 0.18); }
+html[data-theme='light'] .bg-blue-400\/15 { background-color: rgba(234, 88, 12, 0.16); }
+html[data-theme='light'] .bg-rose-400\/15 { background-color: rgba(219, 39, 119, 0.16); }
+
+html[data-theme='light'] .bg-\[\#030712\],
+html[data-theme='light'] .bg-\[\#040919\] {
+  background-color: #fdf4ea;
+}
+html[data-theme='light'] .bg-\[\#070d1f\],
+html[data-theme='light'] .bg-\[\#070d1f\]\/90,
+html[data-theme='light'] .bg-\[\#070d1f\]\/95,
+html[data-theme='light'] .bg-\[\#0a1329\],
+html[data-theme='light'] .bg-\[\#0b142c\],
+html[data-theme='light'] .bg-\[\#081026\] {
+  background-color: rgba(255, 247, 237, 0.88);
+}
+html[data-theme='light'] .bg-slate-950\/90,
+html[data-theme='light'] .bg-slate-900\/70 {
+  background-color: rgba(255, 247, 237, 0.92);
+}
+html[data-theme='light'] .bg-white\/5 {
+  background-color: rgba(255, 243, 228, 0.72);
+}
+html[data-theme='light'] .bg-white\/10 {
+  background-color: rgba(254, 228, 208, 0.76);
+}
+html[data-theme='light'] .border-white\/10,
+html[data-theme='light'] .border-white\/15,
+html[data-theme='light'] .border-white\/20 {
+  border-color: rgba(15, 35, 54, 0.12);
+}
+html[data-theme='light'] .border-teal-400\/15,
+html[data-theme='light'] .border-teal-400\/20,
+html[data-theme='light'] .border-cyan-400\/20,
+html[data-theme='light'] .border-cyan-400\/25 {
+  border-color: rgba(13, 148, 136, 0.24);
+}
+html[data-theme='light'] input:not([type='checkbox']):not([type='radio']),
+html[data-theme='light'] select,
+html[data-theme='light'] textarea {
+  background-color: #ffffff !important;
+  color: #0f2336 !important;
+  border-color: rgba(15, 35, 54, 0.18) !important;
+}
+html[data-theme='light'] input::placeholder,
+html[data-theme='light'] textarea::placeholder {
+  color: #7c93a8;
+}
+html[data-theme='light'] select option {
+  background-color: #ffffff;
+  color: #0f2336;
+}
+html[data-theme='light'] ::-webkit-scrollbar-track {
+  background: rgba(226, 238, 245, 0.7);
+}
+html[data-theme='light'] ::-webkit-scrollbar-thumb {
+  background: rgba(13, 148, 136, 0.32);
+}
+
+/* Native <dialog> scroll containment & backdrop (modern-web-guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  background: transparent;
+  border: none;
+  padding: 0;
+  max-width: min(92vw, 680px);
+  max-height: 90dvh;
+  margin: auto;
+  color: inherit;
+}
+
+dialog::backdrop {
+  background: rgba(3, 7, 18, 0.78);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(7, 13, 31, 0.4);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 240, 255, 0.5);
+}
+
+/* Subtle orbital pulse opt-in when user prefers motion */
+@keyframes orbitalPulse {
+  0%, 100% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.orbital-pulse {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: orbitalPulse 3.2s ease-in-out infinite;
+  }
+}
+
+/* Hide Next.js DevTools floating badge/menu when running local preview */
+nextjs-portal {
+  display: none !important;
+}

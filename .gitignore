@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.tools/
+dist/
+coverage/
+.env
+.env.local
+.DS_Store
+*.tsbuildinfo
