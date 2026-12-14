@@ -1,6 +1,6 @@
 'use client';
 
-import React, { use, useMemo } from 'react';
+import React, { use, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -16,7 +16,9 @@ import {
 } from 'lucide-react';
 import { useNomad } from '@/context/NomadContext';
 import { GlassPanel } from '@/components/ui/GlassPanel';
-import { getExplorerPublicSummary } from '@/lib/socialRegistry';
+import { isFirebaseConfigured } from '@/lib/firebase';
+import { fetchExplorerSummaryFromFirestore } from '@/lib/firebaseStore';
+import { getExplorerPublicSummary, type ExplorerPublicSummary } from '@/lib/socialRegistry';
 import { normalizePublicHandle } from '@/lib/auth';
 
 export default function PublicProfilePage({
@@ -38,10 +40,25 @@ export default function PublicProfilePage({
     respondToFriendInvite,
   } = useNomad();
 
-  const summary = useMemo(() => {
+  const [remoteSummary, setRemoteSummary] = useState<ExplorerPublicSummary | null>(null);
+
+  useEffect(() => {
+    if (!cleanHandle || !isFirebaseConfigured()) return;
+    let cancelled = false;
+    void fetchExplorerSummaryFromFirestore(cleanHandle).then((res) => {
+      if (!cancelled && res) setRemoteSummary(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cleanHandle]);
+
+  const localSummary = useMemo(() => {
     if (!ready) return null;
     return getExplorerPublicSummary(cleanHandle, dataset, session);
   }, [ready, cleanHandle, dataset, session]);
+
+  const summary = localSummary ?? remoteSummary;
 
   const myHandle = normalizePublicHandle(session?.publicHandle ?? dataset.socialProfile.username);
   const isSelf = cleanHandle === myHandle;

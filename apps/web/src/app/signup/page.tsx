@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CITIES_REFERENCE } from '@nomad/core';
@@ -23,7 +23,8 @@ import {
   suggestHandleFromName,
   validatePublicHandle,
 } from '@/lib/auth';
-import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase';
+import { isFirebaseConfigured } from '@/lib/firebase';
+import { isUsernameAvailableInFirestore } from '@/lib/firebaseStore';
 import { GlassPanel } from '@/components/ui/GlassPanel';
 import { HomeBaseSelector } from '@/components/ui/HomeBaseSelector';
 import { AppleLogo, GoogleLogo } from '@/components/ui/OAuthBrandIcons';
@@ -35,6 +36,7 @@ export default function SignUpPage() {
     isAuthenticated,
     session,
     registerAccount,
+    signInWithGooglePopup,
     checkHandleAvailability,
   } = useNomad();
 
@@ -59,10 +61,30 @@ export default function SignUpPage() {
     () => (normalizedHandle ? validatePublicHandle(normalizedHandle) : null),
     [normalizedHandle]
   );
-  const handleAvailable = useMemo(() => {
+  const [remoteHandleAvailable, setRemoteHandleAvailable] = useState<boolean | null>(null);
+  const localHandleAvailable = useMemo(() => {
     if (!normalizedHandle || handleFormatError) return null;
     return checkHandleAvailability(normalizedHandle);
   }, [normalizedHandle, handleFormatError, checkHandleAvailability]);
+
+  useEffect(() => {
+    if (!normalizedHandle || handleFormatError || !isFirebaseConfigured()) {
+      setRemoteHandleAvailable(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const avail = await isUsernameAvailableInFirestore(normalizedHandle);
+      if (!cancelled) setRemoteHandleAvailable(avail);
+    }, 260);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [normalizedHandle, handleFormatError]);
+
+  const handleAvailable =
+    remoteHandleAvailable !== null ? remoteHandleAvailable : localHandleAvailable;
 
   const passwordStrength = useMemo(() => getPasswordStrength(password), [password]);
   const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword;
@@ -81,15 +103,19 @@ export default function SignUpPage() {
     setError(null);
     setErrorField(null);
 
-    if (isSupabaseConfigured()) {
-      const supabase = await getSupabaseBrowserClient();
-      if (supabase) {
-        await supabase.auth.signInWithOAuth({
-          provider,
-          options: { redirectTo: `${window.location.origin}/onboarding?stage=processing` },
-        });
-        return;
+    if (provider === 'google' && isFirebaseConfigured()) {
+      setSubmitting(true);
+      try {
+        const res = await signInWithGooglePopup(homeCityId);
+        if (!res.ok) {
+          setError(res.error ?? 'Unable to sign in with Google.');
+          return;
+        }
+        router.push(res.isNewAccount ? '/onboarding?stage=processing' : '/universe');
+      } finally {
+        setSubmitting(false);
       }
+      return;
     }
 
     router.push(`/oauth/${provider}?mode=signup&homeCityId=${encodeURIComponent(homeCityId)}`);

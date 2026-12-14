@@ -15,7 +15,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useNomad } from '@/context/NomadContext';
-import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase';
+import { isFirebaseConfigured } from '@/lib/firebase';
 import { GlassPanel } from '@/components/ui/GlassPanel';
 import { AppleLogo, GoogleLogo } from '@/components/ui/OAuthBrandIcons';
 
@@ -26,6 +26,7 @@ export default function LoginPage() {
     isAuthenticated,
     session,
     loginAccount,
+    signInWithGooglePopup,
     logoutAccount,
   } = useNomad();
 
@@ -41,15 +42,19 @@ export default function LoginPage() {
     setError(null);
     setErrorField(null);
 
-    if (isSupabaseConfigured()) {
-      const supabase = await getSupabaseBrowserClient();
-      if (supabase) {
-        await supabase.auth.signInWithOAuth({
-          provider,
-          options: { redirectTo: `${window.location.origin}/universe` },
-        });
-        return;
+    if (provider === 'google' && isFirebaseConfigured()) {
+      setSubmitting(true);
+      try {
+        const res = await signInWithGooglePopup();
+        if (!res.ok) {
+          setError(res.error ?? 'Unable to sign in with Google.');
+          return;
+        }
+        router.push(res.isNewAccount ? '/onboarding?stage=processing' : '/universe');
+      } finally {
+        setSubmitting(false);
       }
+      return;
     }
 
     router.push(`/oauth/${provider}?mode=login`);

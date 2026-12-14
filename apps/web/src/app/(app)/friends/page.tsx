@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { TRAVEL_PERSONALITIES, type TravelChallenge } from '@nomad/core';
 import {
@@ -24,10 +24,17 @@ import {
 import { useNomad } from '@/context/NomadContext';
 import { useTheme } from '@/context/ThemeContext';
 import { GlassPanel } from '@/components/ui/GlassPanel';
+import { isFirebaseConfigured } from '@/lib/firebase';
+import {
+  fetchExplorerSummaryFromFirestore,
+  searchExplorersInFirestore,
+} from '@/lib/firebaseStore';
 import {
   getExplorerPublicSummary,
   getSuggestedExplorers,
   searchRegisteredExplorers,
+  type ExplorerPublicSummary,
+  type SuggestedExplorer,
 } from '@/lib/socialRegistry';
 
 type CompareCategory =
@@ -76,10 +83,29 @@ export default function FriendsPage() {
     useState<TravelChallenge['metricType']>('cities');
   const [challengeTarget, setChallengeTarget] = useState('15');
 
-  const selectedProfile = useMemo(
+  const [remoteProfile, setRemoteProfile] = useState<ExplorerPublicSummary | null>(null);
+  const [remoteSearchResults, setRemoteSearchResults] = useState<SuggestedExplorer[]>([]);
+
+  const localProfile = useMemo(
     () => (selectedHandle ? getExplorerPublicSummary(selectedHandle, dataset, session) : null),
     [selectedHandle, dataset, session]
   );
+
+  useEffect(() => {
+    if (!selectedHandle || !isFirebaseConfigured()) {
+      setRemoteProfile(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchExplorerSummaryFromFirestore(selectedHandle).then((res) => {
+      if (!cancelled) setRemoteProfile(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedHandle]);
+
+  const selectedProfile = remoteProfile ?? localProfile;
 
   const suggestedExplorers = useMemo(() => {
     const exclude = new Set<string>([
@@ -90,10 +116,37 @@ export default function FriendsPage() {
     return getSuggestedExplorers(dataset.socialProfile.username, exclude);
   }, [dataset.socialProfile.username, friendships, incomingFriendRequests, outgoingFriendRequests]);
 
+  useEffect(() => {
+    if (!handleSearchQuery.trim() || !isFirebaseConfigured()) {
+      setRemoteSearchResults([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void searchExplorersInFirestore(handleSearchQuery, dataset.socialProfile.username).then(
+        (res) => {
+          if (!cancelled) setRemoteSearchResults(res);
+        }
+      );
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [handleSearchQuery, dataset.socialProfile.username]);
+
   const searchedExplorers = useMemo(() => {
     if (!handleSearchQuery.trim()) return [];
-    return searchRegisteredExplorers(handleSearchQuery, dataset.socialProfile.username);
-  }, [handleSearchQuery, dataset.socialProfile.username]);
+    const local = searchRegisteredExplorers(handleSearchQuery, dataset.socialProfile.username);
+    const byHandle = new Map<string, SuggestedExplorer>();
+    for (const item of remoteSearchResults) byHandle.set(item.handle.toLowerCase(), item);
+    for (const item of local) {
+      if (!byHandle.has(item.handle.toLowerCase())) {
+        byHandle.set(item.handle.toLowerCase(), item);
+      }
+    }
+    return Array.from(byHandle.values());
+  }, [handleSearchQuery, dataset.socialProfile.username, remoteSearchResults]);
 
   const currentYear = new Date().getUTCFullYear();
   const userNewThisYear = useMemo(

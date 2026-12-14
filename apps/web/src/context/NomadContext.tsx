@@ -1,6 +1,23 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  GoogleAuthProvider,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile as updateFirebaseAuthProfile,
+} from 'firebase/auth';
 import {
   CITIES_REFERENCE,
   COUNTRY_BY_ISO2,
@@ -59,8 +76,11 @@ import {
   removeLocalAccount,
   saveAuthSession,
   signInWithLocalOAuth,
+  suggestHandleFromName,
   switchActiveAuthSession,
   updateLocalAccountIdentity,
+  validateEmail,
+  validatePassword,
   validatePublicHandle,
   validateTravelerName,
   type AuthProviderType,
@@ -68,7 +88,21 @@ import {
   type AuthSession,
   type OAuthSignInInput,
 } from '@/lib/auth';
+import { getFirebaseAuth, isFirebaseConfigured } from '@/lib/firebase';
 import {
+  claimUsernameAndCreateUserDocs,
+  deleteUserAccountDataInFirestore,
+  fetchFriendRequestsFromFirestore,
+  getFirebaseUserDoc,
+  isUsernameAvailableInFirestore,
+  loadUserUniverseFromFirestore,
+  respondFriendInviteInFirestore,
+  saveUserUniverseToFirestore,
+  sendFriendInviteInFirestore,
+  updateUsernameInFirestore,
+} from '@/lib/firebaseStore';
+import {
+  buildExplorerSummaryFromDataset,
   getConnectionsForSession,
   getExplorerPublicSummary,
   respondCrossAccountInvite,
@@ -76,7 +110,6 @@ import {
   SOCIAL_GRAPH_STORAGE_KEY,
   type StoredSocialConnection,
 } from '@/lib/socialRegistry';
-import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase';
 
 const STORAGE_KEY = 'nomad_universe_state_v1';
 
@@ -189,6 +222,7 @@ interface NomadContextValue {
   registerAccount: (input: RegisterAccountInput) => Promise<AuthResult>;
   loginAccount: (input: LoginAccountInput) => Promise<AuthResult>;
   oauthSignIn: (input: OAuthSignInInput) => Promise<AuthResult & { isNewAccount?: boolean }>;
+  signInWithGooglePopup: (homeCityId?: string) => Promise<AuthResult & { isNewAccount?: boolean }>;
   switchAccount: (userId: string) => void;
   logoutAccount: (userId?: string) => Promise<void>;
   checkHandleAvailability: (handle: string, excludeUserId?: string) => boolean;
@@ -318,11 +352,52 @@ function createEmptyDataset(
   };
 }
 
+function mapFirebaseAuthError(err: unknown): { error: string; field?: AuthResult['field'] } {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  switch (code) {
+    case 'auth/email-already-in-use':
+      return {
+        error: 'An account with this email already exists. Try logging in instead.',
+        field: 'email',
+      };
+    case 'auth/invalid-email':
+      return { error: 'Please enter a valid email address.', field: 'email' };
+    case 'auth/weak-password':
+      return { error: 'Password must be at least 6 characters.', field: 'password' };
+    case 'auth/user-not-found':
+      return { error: 'No NOMAD account found for that email address.', field: 'identifier' };
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return { error: 'Incorrect email or password. Please try again.', field: 'password' };
+    case 'auth/too-many-requests':
+      return { error: 'Too many attempts. Please wait a moment and try again.' };
+    case 'auth/popup-closed-by-user':
+      return { error: 'Google sign-in popup was closed before completing.' };
+    case 'auth/operation-not-allowed':
+      return {
+        error:
+          'This sign-in method is not enabled in Firebase Console → Authentication → Sign-in method.',
+      };
+    default:
+      return {
+        error: err instanceof Error ? err.message : 'Authentication failed. Please try again.',
+      };
+  }
+}
+
 export function NomadProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [activeSessions, setActiveSessions] = useState<AuthSession[]>([]);
   const [socialTick, setSocialTick] = useState(0);
+  const [remoteConnections, setRemoteConnections] = useState<{
+    incoming: StoredSocialConnection[];
+    outgoing: StoredSocialConnection[];
+    accepted: StoredSocialConnection[];
+  }>({ incoming: [], outgoing: [], accepted: [] });
   const [dataset, setDataset] = useState<TravelDataset>(() => createDemoTravelDataset());
   const [importJobs, setImportJobs] = useState<ImportJob[]>([]);
   const [friendships, setFriendships] = useState<Friendship[]>([]);
@@ -330,6 +405,7 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
   const [hasVisitedBefore, setHasVisitedBefore] = useState(false);
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [recentUnlockBanner, setRecentUnlockBanner] = useState<TravelAchievement | null>(null);
+  const skipNextRemoteSyncRef = useRef(false);
 
   const stripSeededFriendships = useCallback((list?: Friendship[]): Friendship[] => {
     return (list ?? []).filter(
@@ -393,32 +469,200 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
     setHasVisitedBefore(true);
   }, [stripSeededFriendships, stripSeededChallenges]);
 
+  const refreshRemoteConnections = useCallback(async (uid: string) => {
+    if (!isFirebaseConfigured()) return;
+    const reqs = await fetchFriendRequestsFromFirestore(uid);
+    setRemoteConnections(reqs);
+  }, []);
+
   useEffect(() => {
-    try {
-      const sessionsList = getActiveAuthSessions();
-      setActiveSessions(sessionsList);
-      const existingSession = getAuthSession();
-      if (existingSession) {
-        loadAccountIntoState(existingSession);
-      } else {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as PersistedState;
-          if (parsed.dataset && parsed.dataset.profile) {
-            setDataset(parsed.dataset);
-            setImportJobs(parsed.importJobs ?? []);
-            setFriendships(stripSeededFriendships(parsed.friendships));
-            setChallenges(stripSeededChallenges(parsed.challenges));
-            setHasVisitedBefore(Boolean(parsed.hasVisitedBefore));
+    const firebaseAuth = isFirebaseConfigured() ? getFirebaseAuth() : null;
+    if (!firebaseAuth) {
+      try {
+        const sessionsList = getActiveAuthSessions();
+        setActiveSessions(sessionsList);
+        const existingSession = getAuthSession();
+        if (existingSession) {
+          loadAccountIntoState(existingSession);
+        } else {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw) as PersistedState;
+            if (parsed.dataset && parsed.dataset.profile) {
+              setDataset(parsed.dataset);
+              setImportJobs(parsed.importJobs ?? []);
+              setFriendships(stripSeededFriendships(parsed.friendships));
+              setChallenges(stripSeededChallenges(parsed.challenges));
+              setHasVisitedBefore(Boolean(parsed.hasVisitedBefore));
+            }
           }
         }
+      } catch {
+        // Fallback safely to demo dataset
+      } finally {
+        setReady(true);
       }
-    } catch {
-      // Fallback safely to demo dataset
-    } finally {
-      setReady(true);
+      return;
     }
-  }, [loadAccountIntoState]);
+
+    const unsubscribe = onAuthStateChanged(firebaseAuth, async (fbUser) => {
+      try {
+        if (fbUser) {
+          const [userDoc, remoteUniverse] = await Promise.all([
+            getFirebaseUserDoc(fbUser.uid),
+            loadUserUniverseFromFirestore(fbUser.uid),
+          ]);
+
+          const email = (userDoc?.email || fbUser.email || '').toLowerCase();
+          const travelerName =
+            userDoc?.travelerName ||
+            fbUser.displayName ||
+            email.split('@')[0] ||
+            'Explorer';
+          const publicHandle =
+            userDoc?.publicHandle ||
+            normalizePublicHandle(
+              remoteUniverse?.dataset?.socialProfile?.username ||
+                suggestHandleFromName(travelerName)
+            );
+
+          const fbSession: AuthSession = {
+            userId: fbUser.uid,
+            email,
+            travelerName,
+            publicHandle,
+            authProvider:
+              userDoc?.authProvider ??
+              (fbUser.providerData[0]?.providerId === 'google.com' ? 'google' : 'email'),
+            signedInAt: new Date().toISOString(),
+          };
+          saveAuthSession(fbSession);
+          setActiveSessions(getActiveAuthSessions());
+          setSession(fbSession);
+
+          if (remoteUniverse) {
+            skipNextRemoteSyncRef.current = true;
+            setDataset({
+              ...remoteUniverse.dataset,
+              profile: {
+                ...remoteUniverse.dataset.profile,
+                userId: fbUser.uid,
+                travelerName,
+                displayName: travelerName,
+                email,
+                onboardingCompleted: true,
+              },
+              socialProfile: {
+                ...remoteUniverse.dataset.socialProfile,
+                userId: fbUser.uid,
+                username: publicHandle,
+                displayName: travelerName,
+              },
+            });
+            setImportJobs(remoteUniverse.importJobs ?? []);
+            setFriendships(stripSeededFriendships(remoteUniverse.friendships));
+            setChallenges(stripSeededChallenges(remoteUniverse.challenges));
+            setHasVisitedBefore(Boolean(remoteUniverse.hasVisitedBefore));
+          } else {
+            // Migrate any local non-demo data into Firestore on first Firebase login
+            let migratedDataset: TravelDataset | null = null;
+            let migratedJobs: ImportJob[] = [];
+            let migratedChallenges: TravelChallenge[] = DEMO_CHALLENGES;
+            try {
+              const localRaw =
+                window.localStorage.getItem(getAccountStorageKey(fbUser.uid)) ??
+                window.localStorage.getItem(STORAGE_KEY);
+              if (localRaw) {
+                const parsed = JSON.parse(localRaw) as PersistedState;
+                if (parsed?.dataset && !parsed.dataset.profile?.isDemoActive) {
+                  migratedDataset = {
+                    ...parsed.dataset,
+                    profile: {
+                      ...parsed.dataset.profile,
+                      userId: fbUser.uid,
+                      travelerName,
+                      displayName: travelerName,
+                      email,
+                      onboardingCompleted: true,
+                    },
+                    socialProfile: {
+                      ...parsed.dataset.socialProfile,
+                      userId: fbUser.uid,
+                      username: publicHandle,
+                      displayName: travelerName,
+                    },
+                  };
+                  migratedJobs = parsed.importJobs ?? [];
+                  migratedChallenges = stripSeededChallenges(parsed.challenges);
+                }
+              }
+            } catch {
+              migratedDataset = null;
+            }
+
+            const initDataset =
+              migratedDataset ??
+              createEmptyDataset(
+                travelerName,
+                userDoc?.homeCityId,
+                email,
+                fbSession.authProvider,
+                publicHandle,
+                travelerName,
+                fbUser.uid
+              );
+            initDataset.profile.onboardingCompleted = true;
+
+            skipNextRemoteSyncRef.current = true;
+            setDataset(initDataset);
+            setImportJobs(migratedJobs);
+            setFriendships([]);
+            setChallenges(migratedChallenges);
+            setHasVisitedBefore(true);
+
+            await claimUsernameAndCreateUserDocs({
+              uid: fbUser.uid,
+              email,
+              travelerName,
+              handle: publicHandle,
+              homeCityId: userDoc?.homeCityId,
+              authProvider: fbSession.authProvider,
+              universe: {
+                dataset: initDataset,
+                importJobs: migratedJobs,
+                friendships: [],
+                challenges: migratedChallenges,
+                hasVisitedBefore: true,
+              },
+              explorerSummary: buildExplorerSummaryFromDataset(initDataset),
+            });
+          }
+
+          await refreshRemoteConnections(fbUser.uid);
+        } else {
+          setSession(null);
+          setRemoteConnections({ incoming: [], outgoing: [], accepted: [] });
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw) as PersistedState;
+            if (parsed.dataset && parsed.dataset.profile) {
+              setDataset(parsed.dataset);
+              setImportJobs(parsed.importJobs ?? []);
+              setFriendships(stripSeededFriendships(parsed.friendships));
+              setChallenges(stripSeededChallenges(parsed.challenges));
+              setHasVisitedBefore(Boolean(parsed.hasVisitedBefore));
+            }
+          }
+        }
+      } catch {
+        // Fallback gracefully
+      } finally {
+        setReady(true);
+      }
+    });
+
+    return () => unsubscribe();
+  }, [loadAccountIntoState, refreshRemoteConnections, stripSeededChallenges, stripSeededFriendships]);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -449,6 +693,30 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage quota issues gracefully
     }
+
+    if (!session || !isFirebaseConfigured()) return;
+    if (skipNextRemoteSyncRef.current) {
+      skipNextRemoteSyncRef.current = false;
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void saveUserUniverseToFirestore(
+        session.userId,
+        {
+          dataset,
+          importJobs,
+          friendships,
+          challenges,
+          hasVisitedBefore,
+        },
+        buildExplorerSummaryFromDataset(dataset)
+      ).catch(() => {
+        // Offline or transient Firestore error: local cache remains intact
+      });
+    }, 650);
+
+    return () => window.clearTimeout(timer);
   }, [ready, session, dataset, importJobs, friendships, challenges, hasVisitedBefore]);
 
   const availableYears = useMemo(() => {
@@ -1151,9 +1419,12 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
         accepted: [] as StoredSocialConnection[],
       };
     }
+    if (isFirebaseConfigured() && session) {
+      return remoteConnections;
+    }
     void socialTick;
     return getConnectionsForSession(mySocialIdentity);
-  }, [ready, mySocialIdentity, socialTick]);
+  }, [ready, mySocialIdentity, socialTick, session, remoteConnections]);
 
   const mergedFriendships = useMemo(() => {
     const myHandle = normalizePublicHandle(mySocialIdentity.publicHandle);
@@ -1221,6 +1492,15 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
     (usernameOrName: string) => {
       const clean = usernameOrName.trim();
       if (!clean) return;
+      if (isFirebaseConfigured() && session) {
+        void sendFriendInviteInFirestore({
+          requesterUserId: session.userId,
+          requesterHandle: mySocialIdentity.publicHandle,
+          requesterName: session.travelerName || dataset.profile.displayName || 'Explorer',
+          targetHandleOrName: clean,
+        }).then(() => refreshRemoteConnections(session.userId));
+        return;
+      }
       sendCrossAccountInvite({
         requesterUserId: mySocialIdentity.userId,
         requesterHandle: mySocialIdentity.publicHandle,
@@ -1229,15 +1509,21 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
       });
       setSocialTick((t) => t + 1);
     },
-    [mySocialIdentity, session?.travelerName, dataset.profile.displayName]
+    [mySocialIdentity, session, dataset.profile.displayName, refreshRemoteConnections]
   );
 
   const respondToFriendInvite = useCallback(
     (connectionId: string, decision: 'accepted' | 'declined') => {
+      if (isFirebaseConfigured() && session) {
+        void respondFriendInviteInFirestore(connectionId, decision).then(() =>
+          refreshRemoteConnections(session.userId)
+        );
+        return;
+      }
       respondCrossAccountInvite(connectionId, decision);
       setSocialTick((t) => t + 1);
     },
-    []
+    [session, refreshRemoteConnections]
   );
 
   const createChallenge = useCallback(
@@ -1299,6 +1585,13 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
 
   const deleteAllUserData = useCallback(() => {
     if (session) {
+      if (isFirebaseConfigured()) {
+        void deleteUserAccountDataInFirestore(session.userId, session.publicHandle);
+        const firebaseAuth = getFirebaseAuth();
+        if (firebaseAuth) {
+          void signOut(firebaseAuth);
+        }
+      }
       try {
         window.localStorage.removeItem(getAccountStorageKey(session.userId));
       } catch {
@@ -1307,7 +1600,7 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
       removeLocalAccount(session.userId);
       const nextActive = logoutSingleAuthSession(session.userId);
       setActiveSessions(getActiveAuthSessions());
-      if (nextActive) {
+      if (nextActive && !isFirebaseConfigured()) {
         loadAccountIntoState(nextActive);
         setSelectedYear(null);
         return;
@@ -1431,6 +1724,93 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
 
   const registerAccount = useCallback(
     async (input: RegisterAccountInput): Promise<AuthResult> => {
+      const firebaseAuth = isFirebaseConfigured() ? getFirebaseAuth() : null;
+      if (firebaseAuth) {
+        const travelerError = validateTravelerName(input.travelerName);
+        if (travelerError) return { ok: false, error: travelerError, field: 'travelerName' };
+
+        const cleanHandle = normalizePublicHandle(input.publicHandle);
+        const handleError = validatePublicHandle(cleanHandle);
+        if (handleError) return { ok: false, error: handleError, field: 'publicHandle' };
+
+        const emailError = validateEmail(input.email);
+        if (emailError) return { ok: false, error: emailError, field: 'email' };
+
+        const passwordError = validatePassword(input.password);
+        if (passwordError) return { ok: false, error: passwordError, field: 'password' };
+
+        const available = await isUsernameAvailableInFirestore(cleanHandle);
+        if (available === false) {
+          return {
+            ok: false,
+            error: `Username "@${cleanHandle}" is already taken. Please choose another.`,
+            field: 'publicHandle',
+          };
+        }
+
+        const cleanEmail = input.email.trim().toLowerCase();
+        const cleanTraveler = input.travelerName.trim();
+
+        try {
+          const cred = await createUserWithEmailAndPassword(firebaseAuth, cleanEmail, input.password);
+          await updateFirebaseAuthProfile(cred.user, { displayName: cleanTraveler });
+
+          const freshDataset = createEmptyDataset(
+            cleanTraveler,
+            input.homeCityId,
+            cleanEmail,
+            input.authProvider ?? 'email',
+            cleanHandle,
+            cleanTraveler,
+            cred.user.uid
+          );
+          freshDataset.profile.onboardingCompleted = true;
+
+          const claimRes = await claimUsernameAndCreateUserDocs({
+            uid: cred.user.uid,
+            email: cleanEmail,
+            travelerName: cleanTraveler,
+            handle: cleanHandle,
+            homeCityId: input.homeCityId,
+            authProvider: input.authProvider ?? 'email',
+            universe: {
+              dataset: freshDataset,
+              importJobs: [],
+              friendships: [],
+              challenges: DEMO_CHALLENGES,
+              hasVisitedBefore: true,
+            },
+            explorerSummary: buildExplorerSummaryFromDataset(freshDataset),
+          });
+          if (!claimRes.ok) {
+            return { ok: false, error: claimRes.error, field: 'publicHandle' };
+          }
+
+          const fbSession: AuthSession = {
+            userId: cred.user.uid,
+            email: cleanEmail,
+            travelerName: cleanTraveler,
+            publicHandle: cleanHandle,
+            authProvider: input.authProvider ?? 'email',
+            signedInAt: new Date().toISOString(),
+          };
+          saveAuthSession(fbSession);
+          skipNextRemoteSyncRef.current = true;
+          setSession(fbSession);
+          setActiveSessions(getActiveAuthSessions());
+          setDataset(freshDataset);
+          setImportJobs([]);
+          setFriendships([]);
+          setChallenges(DEMO_CHALLENGES);
+          setSelectedYear(null);
+          setHasVisitedBefore(true);
+          return { ok: true, session: fbSession };
+        } catch (err) {
+          const mapped = mapFirebaseAuthError(err);
+          return { ok: false, error: mapped.error, field: mapped.field };
+        }
+      }
+
       const result = await registerLocalAccount({
         travelerName: input.travelerName,
         publicHandle: input.publicHandle,
@@ -1442,27 +1822,6 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
 
       if (!result.ok || !result.session) {
         return result;
-      }
-
-      if (isSupabaseConfigured()) {
-        try {
-          const supabase = await getSupabaseBrowserClient();
-          if (supabase) {
-            await supabase.auth.signUp({
-              email: result.session.email,
-              password: input.password,
-              options: {
-                data: {
-                  traveler_name: result.session.travelerName,
-                  public_handle: result.session.publicHandle,
-                  home_city_id: input.homeCityId,
-                },
-              },
-            });
-          }
-        } catch {
-          // Local account already created cleanly
-        }
       }
 
       const freshDataset = createEmptyDataset(
@@ -1508,6 +1867,64 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
 
   const loginAccount = useCallback(
     async (input: LoginAccountInput): Promise<AuthResult> => {
+      const firebaseAuth = isFirebaseConfigured() ? getFirebaseAuth() : null;
+      if (firebaseAuth) {
+        const cleanId = input.identifier.trim().toLowerCase();
+        if (!cleanId) {
+          return { ok: false, error: 'Enter your email address or @username.', field: 'identifier' };
+        }
+        if (!input.password) {
+          return { ok: false, error: 'Please enter your password.', field: 'password' };
+        }
+
+        let resolvedEmail = cleanId;
+        if (!cleanId.includes('@') || cleanId.startsWith('@')) {
+          const handleCandidate = normalizePublicHandle(cleanId);
+          const localMatch = getStoredAccounts().find(
+            (acc) => acc.publicHandle.toLowerCase() === handleCandidate
+          );
+          if (!localMatch) {
+            return {
+              ok: false,
+              error: 'Please enter your email address to sign in on this device.',
+              field: 'identifier',
+            };
+          }
+          resolvedEmail = localMatch.email.toLowerCase();
+        }
+
+        try {
+          const cred = await signInWithEmailAndPassword(firebaseAuth, resolvedEmail, input.password);
+          const [userDoc, remoteUniverse] = await Promise.all([
+            getFirebaseUserDoc(cred.user.uid),
+            loadUserUniverseFromFirestore(cred.user.uid),
+          ]);
+          const travelerName =
+            userDoc?.travelerName || cred.user.displayName || resolvedEmail.split('@')[0] || 'Explorer';
+          const publicHandle =
+            userDoc?.publicHandle ||
+            normalizePublicHandle(
+              remoteUniverse?.dataset?.socialProfile?.username || suggestHandleFromName(travelerName)
+            );
+          const fbSession: AuthSession = {
+            userId: cred.user.uid,
+            email: userDoc?.email || cred.user.email || resolvedEmail,
+            travelerName,
+            publicHandle,
+            authProvider: userDoc?.authProvider ?? 'email',
+            signedInAt: new Date().toISOString(),
+          };
+          saveAuthSession(fbSession);
+          setSession(fbSession);
+          setActiveSessions(getActiveAuthSessions());
+          setSelectedYear(null);
+          return { ok: true, session: fbSession };
+        } catch (err) {
+          const mapped = mapFirebaseAuthError(err);
+          return { ok: false, error: mapped.error, field: mapped.field };
+        }
+      }
+
       const localResult = await authenticateLocalAccount(input.identifier, input.password);
       if (localResult.ok && localResult.session) {
         loadAccountIntoState(localResult.session);
@@ -1516,56 +1933,83 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
         return localResult;
       }
 
-      // Optional Supabase Auth fallback when configured and logging in with email
-      if (isSupabaseConfigured() && input.identifier.includes('@')) {
-        try {
-          const supabase = await getSupabaseBrowserClient();
-          if (supabase) {
-            const { data, error } = await supabase.auth.signInWithPassword({
-              email: input.identifier.trim().toLowerCase(),
-              password: input.password,
-            });
-            if (!error && data.user) {
-              const meta = (data.user.user_metadata ?? {}) as Record<string, string | undefined>;
-              const travelerName =
-                meta.traveler_name || data.user.email?.split('@')[0] || 'Explorer';
-              const publicHandle =
-                normalizePublicHandle(meta.public_handle || '') ||
-                normalizePublicHandle(data.user.email?.split('@')[0] || 'explorer');
-              const supaSession: AuthSession = {
-                userId: data.user.id,
-                email: data.user.email || input.identifier.trim().toLowerCase(),
-                travelerName,
-                publicHandle,
-                authProvider: 'email',
-                signedInAt: new Date().toISOString(),
-              };
-              saveAuthSession(supaSession);
-              setActiveSessions(getActiveAuthSessions());
-              const fresh = createEmptyDataset(
-                travelerName,
-                meta.home_city_id,
-                supaSession.email,
-                'email',
-                publicHandle,
-                travelerName,
-                supaSession.userId
-              );
-              fresh.profile.onboardingCompleted = true;
-              setSession(supaSession);
-              setDataset(fresh);
-              setHasVisitedBefore(true);
-              return { ok: true, session: supaSession };
-            }
-          }
-        } catch {
-          // Fall through to local error
-        }
-      }
-
       return localResult;
     },
     [loadAccountIntoState]
+  );
+
+  const signInWithGooglePopup = useCallback(
+    async (homeCityId?: string): Promise<AuthResult & { isNewAccount?: boolean }> => {
+      const firebaseAuth = isFirebaseConfigured() ? getFirebaseAuth() : null;
+      if (!firebaseAuth) {
+        return { ok: false, error: 'Firebase is not configured.' };
+      }
+
+      try {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        const cred = await signInWithPopup(firebaseAuth, provider);
+        const existingDoc = await getFirebaseUserDoc(cred.user.uid);
+        const isNewAccount = !existingDoc;
+
+        const email = (cred.user.email || '').toLowerCase();
+        const travelerName =
+          existingDoc?.travelerName || cred.user.displayName || email.split('@')[0] || 'Explorer';
+        let publicHandle = existingDoc?.publicHandle || suggestHandleFromName(travelerName);
+
+        if (isNewAccount) {
+          const avail = await isUsernameAvailableInFirestore(publicHandle);
+          if (avail === false) {
+            publicHandle = `${publicHandle}.${cred.user.uid.slice(0, 4).toLowerCase()}`;
+          }
+          const freshDataset = createEmptyDataset(
+            travelerName,
+            homeCityId,
+            email,
+            'google',
+            publicHandle,
+            travelerName,
+            cred.user.uid
+          );
+          freshDataset.profile.onboardingCompleted = true;
+          await claimUsernameAndCreateUserDocs({
+            uid: cred.user.uid,
+            email,
+            travelerName,
+            handle: publicHandle,
+            homeCityId,
+            authProvider: 'google',
+            universe: {
+              dataset: freshDataset,
+              importJobs: [],
+              friendships: [],
+              challenges: DEMO_CHALLENGES,
+              hasVisitedBefore: true,
+            },
+            explorerSummary: buildExplorerSummaryFromDataset(freshDataset),
+          });
+        }
+
+        const fbSession: AuthSession = {
+          userId: cred.user.uid,
+          email,
+          travelerName,
+          publicHandle,
+          authProvider: 'google',
+          signedInAt: new Date().toISOString(),
+        };
+        saveAuthSession(fbSession);
+        setSession(fbSession);
+        setActiveSessions(getActiveAuthSessions());
+        setSelectedYear(null);
+        setHasVisitedBefore(true);
+        return { ok: true, session: fbSession, isNewAccount };
+      } catch (err) {
+        const mapped = mapFirebaseAuthError(err);
+        return { ok: false, error: mapped.error };
+      }
+    },
+    []
   );
 
   const oauthSignIn = useCallback(
@@ -1659,10 +2103,10 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (isSupabaseConfigured()) {
+      const firebaseAuth = isFirebaseConfigured() ? getFirebaseAuth() : null;
+      if (firebaseAuth) {
         try {
-          const supabase = await getSupabaseBrowserClient();
-          await supabase?.auth.signOut();
+          await signOut(firebaseAuth);
         } catch {
           // Ignore
         }
@@ -1695,6 +2139,7 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
 
       const cleanTraveler = patch.travelerName.trim();
       const targetUserId = session?.userId ?? dataset.profile.userId;
+      const oldHandle = dataset.socialProfile.username;
 
       const syncRes = updateLocalAccountIdentity(targetUserId, {
         travelerName: cleanTraveler,
@@ -1704,6 +2149,30 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
         return syncRes;
       }
 
+      const nextDataset: TravelDataset = {
+        ...dataset,
+        profile: {
+          ...dataset.profile,
+          travelerName: cleanTraveler,
+          displayName: cleanTraveler,
+        },
+        socialProfile: {
+          ...dataset.socialProfile,
+          username: cleanHandle,
+          displayName: cleanTraveler,
+        },
+      };
+
+      if (session && isFirebaseConfigured()) {
+        void updateUsernameInFirestore({
+          uid: session.userId,
+          oldHandle,
+          newHandle: cleanHandle,
+          travelerName: cleanTraveler,
+          explorerSummary: buildExplorerSummaryFromDataset(nextDataset),
+        });
+      }
+
       if (session) {
         setSession((prev) =>
           prev ? { ...prev, travelerName: cleanTraveler, publicHandle: cleanHandle } : prev
@@ -1711,23 +2180,11 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
         setActiveSessions(getActiveAuthSessions());
       }
 
-      setDataset((prev) => ({
-        ...prev,
-        profile: {
-          ...prev.profile,
-          travelerName: cleanTraveler,
-          displayName: cleanTraveler,
-        },
-        socialProfile: {
-          ...prev.socialProfile,
-          username: cleanHandle,
-          displayName: cleanTraveler,
-        },
-      }));
+      setDataset(nextDataset);
 
       return { ok: true };
     },
-    [session, dataset.profile.userId]
+    [session, dataset]
   );
 
   const dismissUnlockBanner = useCallback(() => setRecentUnlockBanner(null), []);
@@ -1760,6 +2217,7 @@ export function NomadProvider({ children }: { children: React.ReactNode }) {
     registerAccount,
     loginAccount,
     oauthSignIn,
+    signInWithGooglePopup,
     switchAccount,
     logoutAccount,
     checkHandleAvailability,

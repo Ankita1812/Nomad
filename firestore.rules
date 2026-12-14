@@ -1,0 +1,442 @@
+rules_version = '2';
+
+// ============================================================================
+// Assumed Data Model — NOMAD Travel Analytics (Project: nomad-893ae)
+// ============================================================================
+//
+// 1. Collection: users/{userId}
+//    Document ID: Firebase Auth UID
+//    Access: Strictly owner-only (read, create, update, delete)
+//    Fields:
+//      - userId: string (optional, must equal {userId}, immutable)
+//      - email: string (optional, valid email, max 254 chars)
+//      - travelerName: string (optional, 1..80 chars)
+//      - displayName: string (optional, 1..80 chars)
+//      - publicHandle: string (optional, 3..30 chars, lowercase handle)
+//      - authProvider: string (optional, 'email' | 'google' | 'apple' | 'demo')
+//      - homeCityId: string (optional, max 128 chars)
+//      - createdAt: timestamp | string (optional, immutable if set)
+//      - updatedAt: timestamp | string (optional)
+//
+// 2. Subcollection: users/{userId}/private/{docId}
+//    Document ID: e.g. 'universe'
+//    Access: Strictly owner-only (read, create, update, delete)
+//    Fields:
+//      - userId: string (optional, must equal {userId}, immutable)
+//      - dataset: map (required, holds TravelDataset)
+//      - importJobs: list (optional, max 500 items)
+//      - challenges: list (optional, max 500 items)
+//      - hasVisitedBefore: bool (required)
+//      - updatedAt: timestamp | string (optional)
+//
+// 3. Collection: usernames/{handle}
+//    Document ID: lowercase normalized handle (3..30 chars)
+//    Access:
+//      - get: public (pre-auth handle availability check on /signup; no PII)
+//      - list: authenticated users only
+//      - create: authenticated owner, only if handle does not already exist
+//      - update, delete: authenticated owner only
+//    Fields:
+//      - userId: string (required, must equal request.auth.uid, immutable)
+//      - handle: string (required, must equal {handle}, immutable)
+//      - displayName: string (required, 1..80 chars)
+//      - createdAt: timestamp | string (optional, immutable)
+//      - updatedAt: timestamp | string (optional)
+//
+// 4. Collection: explorers/{handle}
+//    Document ID: lowercase normalized handle (3..30 chars)
+//    Access:
+//      - read: public if visibility == 'public';
+//              authenticated owner if userId == request.auth.uid;
+//              authenticated users if visibility == 'friends'
+//      - create, update, delete: authenticated owner only
+//    Fields:
+//      - userId: string (required, must equal request.auth.uid, immutable)
+//      - handle: string (required, must equal {handle}, immutable)
+//      - displayName: string (required, 1..80 chars)
+//      - avatarUrl: string | null (optional, max 2048 chars, http(s) or data:image)
+//      - bio: string (required, max 500 chars)
+//      - personality: string (required, valid TravelPersonalityId enum)
+//      - personalityTitle: string (required, 1..80 chars)
+//      - visibility: string (required, 'private' | 'friends' | 'public')
+//      - isRealAccount: bool (optional)
+//      - stats: map (required, bounded summary fields)
+//      - coverage: map (required, bounded coverage fields)
+//      - timeline: list (required, max 200 items)
+//      - unlockedAchievements: list (required, max 200 items)
+//      - levelInfo: map (required)
+//      - updatedAt: timestamp | string (required)
+//
+// 5. Collection: friendRequests/{requestId}
+//    Document ID: auto-generated or deterministic connection ID
+//    Access:
+//      - read: authenticated requester or addressee
+//      - create: authenticated requester with status == 'pending' and requester != addressee
+//      - update: authenticated addressee transitioning 'pending' -> 'accepted' | 'declined'
+//      - delete: authenticated requester or addressee
+//    Fields:
+//      - requesterUserId: string (required, 1..128 chars, immutable)
+//      - requesterHandle: string (required, 3..30 chars, immutable)
+//      - requesterName: string (required, 1..80 chars, immutable)
+//      - addresseeUserId: string (required, 1..128 chars, immutable)
+//      - addresseeHandle: string (required, 3..30 chars, immutable)
+//      - addresseeName: string (required, 1..80 chars, immutable)
+//      - status: string (required, 'pending' | 'accepted' | 'declined')
+//      - createdAt: timestamp | string (required, immutable)
+//      - updatedAt: timestamp | string (required)
+//
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ========================================================================
+    // Helper Functions
+    // ========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidTimestampOrIso(val) {
+      return val is timestamp || (val is string && val.size() >= 10 && val.size() <= 64);
+    }
+
+    function isValidHandleFormat(h) {
+      return h is string &&
+             h.size() >= 3 &&
+             h.size() <= 30 &&
+             h.matches("^[a-z0-9][a-z0-9._-]*[a-z0-9]$");
+    }
+
+    function isValidAvatarUrl(url) {
+      return url == null ||
+             (url is string &&
+              url.size() <= 2048 &&
+              (url == "" ||
+               url.matches("^https://.*") ||
+               url.matches("^http://.*") ||
+               url.matches("^data:image/.*")));
+    }
+
+    // ========================================================================
+    // Domain Validators
+    // ========================================================================
+
+    function isValidUserDoc(data, userId) {
+      return hasOnlyAllowedFields([
+               'userId',
+               'email',
+               'travelerName',
+               'displayName',
+               'publicHandle',
+               'authProvider',
+               'homeCityId',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             (!('userId' in data) || (data.userId is string && data.userId == userId)) &&
+             (!('email' in data) || isValidEmail(data.email)) &&
+             (!('travelerName' in data) || (data.travelerName is string && data.travelerName.size() >= 1 && data.travelerName.size() <= 80)) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80)) &&
+             (!('publicHandle' in data) || isValidHandleFormat(data.publicHandle)) &&
+             (!('authProvider' in data) || data.authProvider in ['email', 'google', 'apple', 'demo']) &&
+             (!('homeCityId' in data) || data.homeCityId == null || (data.homeCityId is string && data.homeCityId.size() <= 128)) &&
+             (!('createdAt' in data) || isValidTimestampOrIso(data.createdAt)) &&
+             (!('updatedAt' in data) || isValidTimestampOrIso(data.updatedAt));
+    }
+
+    function isValidPrivateDoc(data, userId) {
+      return hasOnlyAllowedFields([
+               'userId',
+               'dataset',
+               'importJobs',
+               'challenges',
+               'hasVisitedBefore',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(['dataset', 'hasVisitedBefore']) &&
+             (!('userId' in data) || (data.userId is string && data.userId == userId)) &&
+             data.dataset is map &&
+             data.hasVisitedBefore is bool &&
+             (!('importJobs' in data) || (data.importJobs is list && data.importJobs.size() <= 500)) &&
+             (!('challenges' in data) || (data.challenges is list && data.challenges.size() <= 500)) &&
+             (!('updatedAt' in data) || isValidTimestampOrIso(data.updatedAt));
+    }
+
+    function isValidUsername(data, handle) {
+      return hasOnlyAllowedFields([
+               'userId',
+               'handle',
+               'displayName',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(['userId', 'handle', 'displayName']) &&
+             data.userId is string &&
+             data.userId.size() > 0 &&
+             data.userId.size() <= 128 &&
+             isValidHandleFormat(data.handle) &&
+             data.handle == handle &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 80 &&
+             (!('createdAt' in data) || isValidTimestampOrIso(data.createdAt)) &&
+             (!('updatedAt' in data) || isValidTimestampOrIso(data.updatedAt));
+    }
+
+    function isValidExplorerStats(stats) {
+      return stats is map &&
+             stats.keys().hasOnly([
+               'citiesVisited',
+               'countriesVisited',
+               'flightHours',
+               'totalDistanceKm',
+               'roadTripsCount',
+               'newDestinationsThisYear'
+             ]) &&
+             (!('citiesVisited' in stats) || (stats.citiesVisited is number && stats.citiesVisited >= 0)) &&
+             (!('countriesVisited' in stats) || (stats.countriesVisited is number && stats.countriesVisited >= 0)) &&
+             (!('flightHours' in stats) || (stats.flightHours is number && stats.flightHours >= 0)) &&
+             (!('totalDistanceKm' in stats) || (stats.totalDistanceKm is number && stats.totalDistanceKm >= 0)) &&
+             (!('roadTripsCount' in stats) || (stats.roadTripsCount is number && stats.roadTripsCount >= 0)) &&
+             (!('newDestinationsThisYear' in stats) || (stats.newDestinationsThisYear is number && stats.newDestinationsThisYear >= 0));
+    }
+
+    function isValidExplorerCoverage(coverage) {
+      return coverage is map &&
+             coverage.keys().hasOnly([
+               'countriesVisited',
+               'countryCoveragePercent',
+               'landAreaCoveragePercent',
+               'continentsExplored'
+             ]) &&
+             (!('countriesVisited' in coverage) || (coverage.countriesVisited is number && coverage.countriesVisited >= 0)) &&
+             (!('countryCoveragePercent' in coverage) || (coverage.countryCoveragePercent is number && coverage.countryCoveragePercent >= 0 && coverage.countryCoveragePercent <= 100)) &&
+             (!('landAreaCoveragePercent' in coverage) || (coverage.landAreaCoveragePercent is number && coverage.landAreaCoveragePercent >= 0 && coverage.landAreaCoveragePercent <= 100)) &&
+             (!('continentsExplored' in coverage) || (coverage.continentsExplored is number && coverage.continentsExplored >= 0 && coverage.continentsExplored <= 7));
+    }
+
+    function isValidExplorer(data, handle) {
+      return hasOnlyAllowedFields([
+               'userId',
+               'handle',
+               'displayName',
+               'avatarUrl',
+               'bio',
+               'personality',
+               'personalityTitle',
+               'visibility',
+               'isRealAccount',
+               'stats',
+               'coverage',
+               'timeline',
+               'unlockedAchievements',
+               'levelInfo',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'userId',
+               'handle',
+               'displayName',
+               'bio',
+               'personality',
+               'personalityTitle',
+               'visibility',
+               'stats',
+               'coverage',
+               'timeline',
+               'unlockedAchievements',
+               'levelInfo',
+               'updatedAt'
+             ]) &&
+             data.userId is string &&
+             data.userId.size() > 0 &&
+             data.userId.size() <= 128 &&
+             isValidHandleFormat(data.handle) &&
+             data.handle == handle &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 80 &&
+             (!('avatarUrl' in data) || isValidAvatarUrl(data.avatarUrl)) &&
+             data.bio is string &&
+             data.bio.size() <= 500 &&
+             data.personality in [
+               'global_explorer',
+               'sky_nomad',
+               'weekend_wanderer',
+               'road_warrior',
+               'mountain_soul',
+               'urban_explorer',
+               'hidden_gem_hunter'
+             ] &&
+             data.personalityTitle is string &&
+             data.personalityTitle.size() >= 1 &&
+             data.personalityTitle.size() <= 80 &&
+             data.visibility in ['private', 'friends', 'public'] &&
+             (!('isRealAccount' in data) || data.isRealAccount is bool) &&
+             isValidExplorerStats(data.stats) &&
+             isValidExplorerCoverage(data.coverage) &&
+             data.timeline is list &&
+             data.timeline.size() <= 200 &&
+             data.unlockedAchievements is list &&
+             data.unlockedAchievements.size() <= 200 &&
+             data.levelInfo is map &&
+             isValidTimestampOrIso(data.updatedAt);
+    }
+
+    function isValidFriendRequest(data) {
+      return hasOnlyAllowedFields([
+               'requesterUserId',
+               'requesterHandle',
+               'requesterName',
+               'addresseeUserId',
+               'addresseeHandle',
+               'addresseeName',
+               'status',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'requesterUserId',
+               'requesterHandle',
+               'requesterName',
+               'addresseeUserId',
+               'addresseeHandle',
+               'addresseeName',
+               'status',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.requesterUserId is string &&
+             data.requesterUserId.size() > 0 &&
+             data.requesterUserId.size() <= 128 &&
+             isValidHandleFormat(data.requesterHandle) &&
+             data.requesterName is string &&
+             data.requesterName.size() >= 1 &&
+             data.requesterName.size() <= 80 &&
+             data.addresseeUserId is string &&
+             data.addresseeUserId.size() > 0 &&
+             data.addresseeUserId.size() <= 128 &&
+             isValidHandleFormat(data.addresseeHandle) &&
+             data.addresseeName is string &&
+             data.addresseeName.size() >= 1 &&
+             data.addresseeName.size() <= 80 &&
+             data.status in ['pending', 'accepted', 'declined'] &&
+             isValidTimestampOrIso(data.createdAt) &&
+             isValidTimestampOrIso(data.updatedAt);
+    }
+
+    // ========================================================================
+    // Collection Rules
+    // ========================================================================
+
+    // 1. Private User Account & Private Subcollections
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserDoc(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+                       isValidUserDoc(request.resource.data, userId) &&
+                       areImmutableFieldsUnchanged(['userId', 'createdAt']);
+      allow delete: if isOwner(userId);
+
+      match /private/{docId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidPrivateDoc(request.resource.data, userId);
+        allow update: if isOwner(userId) &&
+                         isValidPrivateDoc(request.resource.data, userId) &&
+                         areImmutableFieldsUnchanged(['userId']);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // 2. Non-sensitive Username Handle Reservations
+    match /usernames/{handle} {
+      allow get: if true;
+      allow list: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+                       isValidUsername(request.resource.data, handle) &&
+                       request.resource.data.userId == request.auth.uid &&
+                       !exists(/databases/$(database)/documents/usernames/$(handle));
+      allow update: if isAuthenticated() &&
+                       resource.data.userId == request.auth.uid &&
+                       isValidUsername(request.resource.data, handle) &&
+                       areImmutableFieldsUnchanged(['userId', 'handle', 'createdAt']);
+      allow delete: if isAuthenticated() &&
+                       resource.data.userId == request.auth.uid;
+    }
+
+    // 3. Explorer Profile Summaries
+    match /explorers/{handle} {
+      allow read: if resource.data.visibility == 'public' ||
+                     (isAuthenticated() &&
+                      (resource.data.userId == request.auth.uid ||
+                       resource.data.visibility == 'friends'));
+      allow create: if isAuthenticated() &&
+                       isValidExplorer(request.resource.data, handle) &&
+                       request.resource.data.userId == request.auth.uid;
+      allow update: if isAuthenticated() &&
+                       resource.data.userId == request.auth.uid &&
+                       isValidExplorer(request.resource.data, handle) &&
+                       areImmutableFieldsUnchanged(['userId', 'handle']);
+      allow delete: if isAuthenticated() &&
+                       resource.data.userId == request.auth.uid;
+    }
+
+    // 4. Friend Requests & Connections
+    match /friendRequests/{requestId} {
+      allow read: if isAuthenticated() &&
+                     (request.auth.uid == resource.data.requesterUserId ||
+                      request.auth.uid == resource.data.addresseeUserId);
+      allow create: if isAuthenticated() &&
+                       isValidFriendRequest(request.resource.data) &&
+                       request.resource.data.requesterUserId == request.auth.uid &&
+                       request.resource.data.requesterUserId != request.resource.data.addresseeUserId &&
+                       request.resource.data.status == 'pending';
+      allow update: if isAuthenticated() &&
+                       resource.data.addresseeUserId == request.auth.uid &&
+                       isValidFriendRequest(request.resource.data) &&
+                       resource.data.status == 'pending' &&
+                       request.resource.data.status in ['accepted', 'declined'] &&
+                       areImmutableFieldsUnchanged([
+                         'requesterUserId',
+                         'requesterHandle',
+                         'requesterName',
+                         'addresseeUserId',
+                         'addresseeHandle',
+                         'addresseeName',
+                         'createdAt'
+                       ]);
+      allow delete: if isAuthenticated() &&
+                       (resource.data.requesterUserId == request.auth.uid ||
+                        resource.data.addresseeUserId == request.auth.uid);
+    }
+
+    // Default Deny Fallback
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -200,6 +200,71 @@ export function getConnectionsForSession(sessionOrUser: {
   return { incoming, outgoing, accepted };
 }
 
+export function buildExplorerSummaryFromDataset(ds: TravelDataset): ExplorerPublicSummary {
+  const stats = computeTravelStatistics(ds.destinations, ds.trips, ds.journeys);
+  const coverage = computeTravelCoverage(ds.destinations, ds.journeys);
+  const personality =
+    ds.profile.customTravelPersonality && TRAVEL_PERSONALITIES[ds.profile.customTravelPersonality]
+      ? TRAVEL_PERSONALITIES[ds.profile.customTravelPersonality]
+      : classifyTravelPersonality(stats, coverage, ds.destinations, ds.trips);
+  const { achievements, levelInfo } = evaluateAchievements(
+    ds.profile.userId,
+    stats,
+    coverage,
+    ds.destinations,
+    ds.journeys,
+    ds.touristSpots ?? []
+  );
+  const destMap = new Map(ds.destinations.map((d) => [d.id, d]));
+  const currentYear = new Date().getUTCFullYear();
+  return {
+    userId: ds.profile.userId,
+    handle: ds.socialProfile.username,
+    displayName: ds.socialProfile.displayName,
+    avatarUrl: ds.profile.avatarUrl,
+    bio: ds.socialProfile.bio,
+    personality: personality.id,
+    personalityTitle: personality.title,
+    visibility: ds.socialProfile.visibility,
+    isRealAccount: true,
+    stats: {
+      citiesVisited: stats.citiesVisited,
+      countriesVisited: stats.countriesVisited,
+      flightHours: Math.round(stats.flightHours * 10) / 10,
+      totalDistanceKm: Math.round(stats.totalDistanceKm),
+      roadTripsCount: stats.numberOfRoadTrips,
+      newDestinationsThisYear: ds.destinations.filter(
+        (d) => new Date(d.firstVisitedAt).getUTCFullYear() === currentYear
+      ).length,
+    },
+    coverage: {
+      countriesVisited: coverage.countriesVisited,
+      countryCoveragePercent: coverage.countryCoveragePercent,
+      landAreaCoveragePercent: coverage.landAreaCoveragePercent,
+      continentsExplored: coverage.continentsExplored,
+    },
+    timeline: ds.trips
+      .slice()
+      .sort((a, b) => b.startDate.localeCompare(a.startDate))
+      .map((t) => {
+        const tripDests = ds.journeys
+          .filter((j) => j.tripId === t.id)
+          .flatMap((j) => [destMap.get(j.originDestId)?.name, destMap.get(j.destDestId)?.name])
+          .filter((n): n is string => Boolean(n));
+        return {
+          id: t.id,
+          title: t.title,
+          startDate: t.startDate,
+          endDate: t.endDate,
+          isInternational: t.isInternational,
+          destinations: Array.from(new Set(tripDests)),
+        };
+      }),
+    unlockedAchievements: achievements.filter((a) => Boolean(a.unlockedAt)),
+    levelInfo,
+  };
+}
+
 export function getExplorerPublicSummary(
   rawHandle: string,
   activeDataset?: TravelDataset,
@@ -210,69 +275,7 @@ export function getExplorerPublicSummary(
 
   // 1. Check active user dataset
   if (activeDataset && normalizePublicHandle(activeDataset.socialProfile.username) === handle) {
-    const ds = activeDataset;
-    const stats = computeTravelStatistics(ds.destinations, ds.trips, ds.journeys);
-    const coverage = computeTravelCoverage(ds.destinations, ds.journeys);
-    const personality =
-      ds.profile.customTravelPersonality && TRAVEL_PERSONALITIES[ds.profile.customTravelPersonality]
-        ? TRAVEL_PERSONALITIES[ds.profile.customTravelPersonality]
-        : classifyTravelPersonality(stats, coverage, ds.destinations, ds.trips);
-    const { achievements, levelInfo } = evaluateAchievements(
-      ds.profile.userId,
-      stats,
-      coverage,
-      ds.destinations,
-      ds.journeys,
-      ds.touristSpots ?? []
-    );
-    const destMap = new Map(ds.destinations.map((d) => [d.id, d]));
-    const currentYear = new Date().getUTCFullYear();
-    return {
-      userId: ds.profile.userId,
-      handle: ds.socialProfile.username,
-      displayName: ds.socialProfile.displayName,
-      avatarUrl: ds.profile.avatarUrl,
-      bio: ds.socialProfile.bio,
-      personality: personality.id,
-      personalityTitle: personality.title,
-      visibility: ds.socialProfile.visibility,
-      isRealAccount: true,
-      stats: {
-        citiesVisited: stats.citiesVisited,
-        countriesVisited: stats.countriesVisited,
-        flightHours: Math.round(stats.flightHours * 10) / 10,
-        totalDistanceKm: Math.round(stats.totalDistanceKm),
-        roadTripsCount: stats.numberOfRoadTrips,
-        newDestinationsThisYear: ds.destinations.filter(
-          (d) => new Date(d.firstVisitedAt).getUTCFullYear() === currentYear
-        ).length,
-      },
-      coverage: {
-        countriesVisited: coverage.countriesVisited,
-        countryCoveragePercent: coverage.countryCoveragePercent,
-        landAreaCoveragePercent: coverage.landAreaCoveragePercent,
-        continentsExplored: coverage.continentsExplored,
-      },
-      timeline: ds.trips
-        .slice()
-        .sort((a, b) => b.startDate.localeCompare(a.startDate))
-        .map((t) => {
-          const tripDests = ds.journeys
-            .filter((j) => j.tripId === t.id)
-            .flatMap((j) => [destMap.get(j.originDestId)?.name, destMap.get(j.destDestId)?.name])
-            .filter((n): n is string => Boolean(n));
-          return {
-            id: t.id,
-            title: t.title,
-            startDate: t.startDate,
-            endDate: t.endDate,
-            isInternational: t.isInternational,
-            destinations: Array.from(new Set(tripDests)),
-          };
-        }),
-      unlockedAchievements: achievements.filter((a) => Boolean(a.unlockedAt)),
-      levelInfo,
-    };
+    return buildExplorerSummaryFromDataset(activeDataset);
   }
 
   // 2. Check other real local registered accounts
