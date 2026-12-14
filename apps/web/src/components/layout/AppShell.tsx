@@ -6,7 +6,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   Award,
   Clock,
-  Compass,
   Globe2,
   LogIn,
   LogOut,
@@ -21,7 +20,6 @@ import { useNomad } from '@/context/NomadContext';
 
 const NAV_ITEMS = [
   { href: '/universe', label: 'My Universe', icon: Globe2, accent: 'text-cyan-300' },
-  { href: '/explore', label: 'Explore', icon: Compass, accent: 'text-teal-300' },
   { href: '/insights', label: 'Insights', icon: TrendingUp, accent: 'text-sky-300' },
   { href: '/achievements', label: 'Achievements', icon: Award, accent: 'text-amber-300' },
   { href: '/timeline', label: 'My Timeline', icon: Clock, accent: 'text-violet-300' },
@@ -29,7 +27,7 @@ const NAV_ITEMS = [
   { href: '/friends', label: 'Friends', icon: Users, accent: 'text-emerald-300' },
 ] as const;
 
-const MOBILE_PRIMARY_HREFS = new Set(['/universe', '/explore', '/timeline', '/wrapped']);
+const MOBILE_PRIMARY_HREFS = new Set(['/universe', '/insights', '/timeline', '/wrapped']);
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

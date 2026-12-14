@@ -1,24 +1,28 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   COUNTRY_BY_ISO2,
   TOURIST_SPOT_CATEGORIES,
   filterDatasetByYear,
+  searchCities,
   type Coordinates,
   type Destination,
   type TouristSpot,
 } from '@nomad/core';
 import {
-  Compass,
   ExternalLink,
   Globe2,
   Layers,
   MapPin,
+  Maximize2,
+  Minimize2,
   Plane,
   Plus,
   Route,
+  Search,
   Sparkles,
   Star,
   Trophy,
@@ -31,7 +35,8 @@ import { GlassPanel } from '@/components/ui/GlassPanel';
 import { MetricCounter } from '@/components/ui/MetricCounter';
 import type { WorldCountryFeature } from '@/components/globe/worldGeo';
 
-export default function MyUniversePage() {
+function MyUniverseInner() {
+  const searchParams = useSearchParams();
   const {
     dataset,
     selectedYear,
@@ -47,11 +52,47 @@ export default function MyUniversePage() {
   const [showRoadTrips, setShowRoadTrips] = useState(true);
   const [showCountries, setShowCountries] = useState(true);
   const [showTouristSpots, setShowTouristSpots] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [citySearch, setCitySearch] = useState('');
   const [selectedDest, setSelectedDest] = useState<Destination | null>(null);
   const [selectedCountry, setSelectedCountry] = useState<WorldCountryFeature | null>(null);
   const [selectedSpot, setSelectedSpot] = useState<TouristSpot | null>(null);
   const [focusTarget, setFocusTarget] = useState<Coordinates | null>(null);
   const [placesTab, setPlacesTab] = useState<'cities' | 'spots' | 'countries'>('cities');
+
+  useEffect(() => {
+    const yearParam = searchParams.get('year');
+    if (yearParam) {
+      const yr = Number(yearParam);
+      if (!Number.isNaN(yr)) setSelectedYear(yr);
+    }
+    const latParam = searchParams.get('lat');
+    const lngParam = searchParams.get('lng');
+    if (latParam && lngParam) {
+      const lat = Number(latParam);
+      const lng = Number(lngParam);
+      if (!Number.isNaN(lat) && !Number.isNaN(lng)) setFocusTarget({ lat, lng });
+    }
+    const spotParam = searchParams.get('spot');
+    if (spotParam) {
+      const found = (dataset.touristSpots ?? []).find((s) => s.id === spotParam);
+      if (found) setSelectedSpot(found);
+    }
+  }, [searchParams, dataset.touristSpots, setSelectedYear]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullscreen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isFullscreen]);
+
+  const cityMatches = useMemo(() => {
+    if (!citySearch.trim()) return [];
+    return searchCities(citySearch).slice(0, 6);
+  }, [citySearch]);
 
   const sliced = useMemo(
     () =>
@@ -154,7 +195,13 @@ export default function MyUniversePage() {
       </div>
 
       {/* Central Interactive 3D Globe Stage */}
-      <div className="glass-panel relative overflow-hidden rounded-3xl border border-teal-400/25">
+      <div
+        className={
+          isFullscreen
+            ? 'fixed inset-3 z-50 overflow-hidden rounded-3xl border border-teal-400/35 bg-[#02050c] shadow-2xl'
+            : 'glass-panel relative overflow-hidden rounded-3xl border border-teal-400/25'
+        }
+      >
         {/* Top Overlay Controls: Year Filter & Layer Toggles */}
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="globe-overlay-tray pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl p-1.5">
@@ -237,18 +284,66 @@ export default function MyUniversePage() {
           </div>
         </div>
 
-        {/* Bottom-Left Quick Instruction & Full-Screen Link */}
-        <div className="pointer-events-none absolute bottom-4 left-4 z-10 flex flex-wrap items-center gap-2">
-          <div className="globe-overlay-tray rounded-xl px-3 py-1.5 text-[11px] text-slate-300">
-            Drag to orbit · Scroll to zoom · Click any glowing city, spot, or country
+        {/* Bottom-Left City Search & Full-Screen Toggle */}
+        <div className="pointer-events-none absolute bottom-16 left-4 z-10 flex flex-wrap items-center gap-2 sm:bottom-4 sm:left-48">
+          <div className="relative pointer-events-auto">
+            <div className="flex items-center rounded-xl border border-sky-300/25 bg-[#050d1f]/85 px-2.5 py-1 text-xs shadow-lg backdrop-blur-md">
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#38bdf8]" />
+              <input
+                type="text"
+                value={citySearch}
+                onChange={(e) => setCitySearch(e.target.value)}
+                placeholder="Fly to city..."
+                className="w-28 bg-transparent px-1.5 py-0.5 text-[11px] text-[#f8fafc] placeholder:text-[#94a3b8] outline-none sm:w-36"
+              />
+              {citySearch && (
+                <button
+                  type="button"
+                  onClick={() => setCitySearch('')}
+                  aria-label="Clear city search"
+                  className="text-[#94a3b8] hover:text-[#f8fafc]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+            {cityMatches.length > 0 && (
+              <div className="absolute bottom-full left-0 mb-1.5 w-52 overflow-hidden rounded-xl border border-sky-300/25 bg-[#050d1f]/95 p-1 shadow-xl backdrop-blur-md">
+                {cityMatches.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setFocusTarget({ ...c.coords });
+                      setCitySearch('');
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] text-[#f8fafc] transition hover:bg-sky-400/20"
+                  >
+                    <span className="truncate font-medium">{c.name}</span>
+                    <span className="ml-2 text-[10px] text-[#38bdf8]">{c.countryIso2}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          <Link
-            href="/explore"
-            className="globe-overlay-tray pointer-events-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-semibold text-cyan-200 transition hover:border-teal-400/50"
+
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border border-sky-300/25 bg-[#050d1f]/85 px-3 py-1.5 text-[11px] font-semibold text-[#e2e8f0] shadow-lg backdrop-blur-md transition hover:border-sky-300/50 hover:text-[#38bdf8]"
           >
-            <Compass className="h-3.5 w-3.5" />
-            <span>Full-Screen Explore</span>
-          </Link>
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>Exit Full Screen</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span>Full Screen</span>
+              </>
+            )}
+          </button>
         </div>
 
         <LazyNomadGlobe
@@ -260,7 +355,7 @@ export default function MyUniversePage() {
           showCountries={showCountries}
           showTouristSpots={showTouristSpots}
           focusTarget={focusTarget}
-          heightClassName="h-[440px] sm:h-[520px] lg:h-[560px]"
+          heightClassName={isFullscreen ? 'h-full min-h-[calc(100dvh-1.5rem)]' : 'h-[440px] sm:h-[520px] lg:h-[560px]'}
           onSelectDestination={(dest) => {
             setSelectedCountry(null);
             setSelectedSpot(null);
@@ -845,5 +940,13 @@ export default function MyUniversePage() {
         </GlassPanel>
       </div>
     </div>
+  );
+}
+
+export default function MyUniversePage() {
+  return (
+    <Suspense fallback={null}>
+      <MyUniverseInner />
+    </Suspense>
   );
 }

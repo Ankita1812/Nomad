@@ -218,7 +218,7 @@ export default function TimelinePage() {
                   </span>
                 </div>
                 <Link
-                  href={`/explore?year=${year}&autoplay=1`}
+                  href={`/universe?year=${year}&autoplay=1`}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/35 bg-cyan-400/10 px-3.5 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-400/20"
                 >
                   <Play className="h-3.5 w-3.5" />
@@ -622,7 +622,7 @@ export default function TimelinePage() {
                                       {spotCoords && (
                                         <div className="flex flex-wrap items-center gap-3">
                                           <Link
-                                            href={`/explore?lat=${spotCoords.lat.toFixed(4)}&lng=${spotCoords.lng.toFixed(4)}&spot=${encodeURIComponent(spot.id)}`}
+                                            href={`/universe?lat=${spotCoords.lat.toFixed(4)}&lng=${spotCoords.lng.toFixed(4)}&spot=${encodeURIComponent(spot.id)}`}
                                             className="inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-300 hover:underline"
                                           >
                                             <Globe2 className="h-3 w-3" />
