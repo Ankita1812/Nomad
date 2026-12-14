@@ -17,7 +17,7 @@ import {
 import { useNomad } from '@/context/NomadContext';
 import { isFirebaseConfigured } from '@/lib/firebase';
 import { GlassPanel } from '@/components/ui/GlassPanel';
-import { AppleLogo, GoogleLogo } from '@/components/ui/OAuthBrandIcons';
+import { GoogleLogo } from '@/components/ui/OAuthBrandIcons';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -256,24 +256,14 @@ export default function LoginPage() {
               <div className="h-px flex-1 bg-white/10" />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => handleOAuth('google')}
-                className="flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-semibold text-white transition hover:border-teal-300/50 hover:bg-white/10"
-              >
-                <GoogleLogo />
-                <span>Google</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOAuth('apple')}
-                className="flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-semibold text-white transition hover:border-cyan-300/50 hover:bg-white/10"
-              >
-                <AppleLogo />
-                <span>Apple</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => handleOAuth('google')}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-semibold text-white transition hover:border-teal-300/50 hover:bg-white/10"
+            >
+              <GoogleLogo />
+              <span>Continue with Google</span>
+            </button>
 
             {oauthNotice && (
               <p className="rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2 text-[11px] text-amber-100">

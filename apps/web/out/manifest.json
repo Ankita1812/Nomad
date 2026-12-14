@@ -1,0 +1,17 @@
+{
+  "name": "NOMAD – Your Personal Travel Universe",
+  "short_name": "NOMAD",
+  "description": "Your world. Your journeys. Your story. Interactive 3D travel analytics, Wrapped recaps, and achievements.",
+  "start_url": "/universe",
+  "display": "standalone",
+  "background_color": "#030712",
+  "theme_color": "#00F0FF",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -262,8 +262,8 @@ export default function SettingsPage() {
       )}
 
       <div className="grid items-start gap-6 lg:grid-cols-12">
-        {/* Profile & Home Location Masking */}
-        <GlassPanel className="p-6 lg:col-span-6">
+        {/* Left Column: Explorer Profile & Home Protection */}
+        <GlassPanel className="p-6 lg:col-span-7">
           <div className="mb-4 flex items-center gap-2">
             <User className="h-5 w-5 text-cyan-300" />
             <h2 className="font-display text-lg font-bold text-white">
@@ -423,58 +423,21 @@ export default function SettingsPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <button
                 type="submit"
-                className="rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-5 py-2.5 text-xs font-semibold text-slate-950"
+                className="rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-5 py-2.5 text-xs font-semibold text-slate-950 transition hover:brightness-110"
               >
                 Save Profile Settings
               </button>
             </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
-              <span className="text-xs text-slate-400">Clear travel history &amp; local data</span>
-              {!confirmDelete ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Clear Data</span>
-                </button>
-              ) : (
-                <div className="flex items-center gap-2 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 text-xs">
-                  <AlertTriangle className="h-3.5 w-3.5 text-rose-300" />
-                  <span className="text-rose-100">Confirm?</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      deleteAllUserData();
-                      setConfirmDelete(false);
-                      setFeedback('All personal travel data cleared.');
-                    }}
-                    className="rounded-lg bg-rose-500 px-2.5 py-1 font-semibold text-white cursor-pointer"
-                  >
-                    Clear Now
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="rounded-lg px-2 py-1 text-slate-300 hover:text-white cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
-            </div>
           </form>
         </GlassPanel>
 
-        {/* Right Column: Privacy Controls + Data Export + Quick Protection Summary */}
-        <div className="space-y-6 lg:col-span-6">
-          <GlassPanel className="space-y-4 p-6">
+        {/* Right Column: Privacy, Data Import/Export & Reset */}
+        <div className="space-y-5 lg:col-span-5">
+          <GlassPanel className="space-y-4 p-5">
             <div className="flex items-center gap-2">
               <Shield className="h-5 w-5 text-emerald-300" />
               <h2 className="font-display text-lg font-bold text-white">
-                Privacy & Visibility Controls
+                Privacy & Visibility
               </h2>
             </div>
 
@@ -484,7 +447,7 @@ export default function SettingsPage() {
                   key={vis}
                   type="button"
                   onClick={() => updateSocialProfile({ visibility: vis })}
-                  className={`rounded-xl border py-2.5 text-xs font-semibold uppercase transition ${
+                  className={`rounded-xl border py-2 text-xs font-semibold uppercase transition ${
                     dataset.socialProfile.visibility === vis
                       ? 'border-cyan-400 bg-cyan-400/15 text-cyan-200'
                       : 'border-white/10 bg-white/5 text-slate-400 hover:text-white'
@@ -496,14 +459,14 @@ export default function SettingsPage() {
             </div>
 
             {dataset.socialProfile.visibility === 'private' ? (
-              <div className="rounded-2xl border border-emerald-400/25 bg-emerald-400/10 p-4 text-xs text-emerald-200">
+              <div className="rounded-2xl border border-emerald-400/25 bg-emerald-400/10 p-3.5 text-xs text-emerald-200">
                 <p className="font-semibold">Private Mode Active</p>
                 <p className="mt-1 opacity-90">
-                  Your travel universe, countries, cities, distances, Travel Wrapped cards, and historical routes are hidden from everyone. Switch to <strong>Friends</strong> or <strong>Public</strong> above to configure what others can see.
+                  Your universe, stats, and routes stay hidden. Switch to <strong>Friends</strong> or <strong>Public</strong> to customize sharing.
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5 pt-2 text-xs">
+              <div className="space-y-2 pt-1 text-xs">
                 {(dataset.socialProfile.visibility === 'friends'
                   ? ([
                       ['showCountries', 'Share visited countries count with friends'],
@@ -521,7 +484,7 @@ export default function SettingsPage() {
                 ).map(([key, label]) => (
                   <label
                     key={key}
-                    className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5"
+                    className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2"
                   >
                     <span className={key === 'showExactRoutes' ? 'text-amber-300' : 'text-slate-200'}>
                       {label}
@@ -538,132 +501,160 @@ export default function SettingsPage() {
             )}
           </GlassPanel>
 
-          <GlassPanel className="flex flex-wrap items-center justify-between gap-4 p-6">
-            <div className="space-y-1">
-              <h2 className="font-display text-base font-bold text-white">
-                Data Export
-              </h2>
-              <p className="text-xs text-slate-400">
-                Download your travel universe as portable JSON.
+          <GlassPanel className="space-y-4 p-5">
+            <div className="flex items-center gap-2">
+              <Database className="h-5 w-5 text-cyan-300" />
+              <div>
+                <h2 className="font-display text-base font-bold text-white">
+                  Import &amp; Export Data
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  Add travel logs or download a full JSON backup
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-emerald-400/25 bg-emerald-400/10 p-3 text-[11px] text-emerald-200">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={importConsent}
+                  onChange={(e) => setImportConsent(e.target.checked)}
+                  className="accent-emerald-400"
+                />
+                <span>Consent to parse Timeline JSON / CSV files</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={photoConsent}
+                  onChange={(e) => setPhotoConsent(e.target.checked)}
+                  className="accent-emerald-400"
+                />
+                <span>Consent to read photo EXIF GPS locally</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-cyan-400/35 bg-cyan-400/5 p-3.5 text-center transition hover:bg-cyan-400/10">
+                <FileJson className="h-5 w-5 text-cyan-300" />
+                <span className="text-[11px] font-semibold text-white">Timeline JSON</span>
+                <input type="file" accept=".json" onChange={handleTimelineUpload} className="sr-only" />
+              </label>
+              <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-blue-400/35 bg-blue-400/5 p-3.5 text-center transition hover:bg-blue-400/10">
+                <FileSpreadsheet className="h-5 w-5 text-blue-300" />
+                <span className="text-[11px] font-semibold text-white">Travel CSV</span>
+                <input type="file" accept=".csv" onChange={handleCsvUpload} className="sr-only" />
+              </label>
+              <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-violet-400/35 bg-violet-400/5 p-3.5 text-center transition hover:bg-violet-400/10">
+                <Camera className="h-5 w-5 text-violet-300" />
+                <span className="text-[11px] font-semibold text-white">Photo EXIF GPS</span>
+                <input type="file" multiple accept="image/*" onChange={handlePhotoExif} className="sr-only" />
+              </label>
+              <button
+                type="button"
+                onClick={handleDownloadExport}
+                className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-cyan-400/35 bg-cyan-400/10 p-3.5 text-center transition hover:bg-cyan-400/20"
+              >
+                <Download className="h-5 w-5 text-cyan-300" />
+                <span className="text-[11px] font-semibold text-white">Export JSON</span>
+              </button>
+            </div>
+          </GlassPanel>
+
+          <GlassPanel className="flex flex-wrap items-center justify-between gap-3 border-rose-500/25 p-5">
+            <div>
+              <h2 className="font-display text-sm font-bold text-white">Reset &amp; Clear Data</h2>
+              <p className="text-[11px] text-slate-400">
+                Clear your travel history and reset account data
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleDownloadExport}
-              className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/35 bg-cyan-400/10 px-4 py-2.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-400/20"
-            >
-              <Download className="h-4 w-4" />
-              <span>Export Full JSON</span>
-            </button>
+            {!confirmDelete ? (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/20"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Clear Data</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 text-xs">
+                <AlertTriangle className="h-3.5 w-3.5 text-rose-300" />
+                <span className="text-rose-100">Confirm?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteAllUserData();
+                    setConfirmDelete(false);
+                    setFeedback('All personal travel data cleared.');
+                  }}
+                  className="cursor-pointer rounded-lg bg-rose-500 px-2.5 py-1 font-semibold text-white"
+                >
+                  Clear Now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="cursor-pointer rounded-lg px-2 py-1 text-slate-300 hover:text-white"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </GlassPanel>
         </div>
       </div>
 
-      {/* Data Management, Imports & Conflict Resolution */}
-      <GlassPanel className="space-y-5 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Database className="h-5 w-5 text-cyan-300" />
-            <div>
-              <h2 className="font-display text-lg font-bold text-white">
-                Data Import & Reconciliation Hub
-              </h2>
-              <p className="text-xs text-slate-400">
-                Explicit consent required before parsing timeline exports or photo EXIF coordinates
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-4 rounded-xl border border-emerald-400/25 bg-emerald-400/10 p-3.5 text-xs text-emerald-200">
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={importConsent}
-              onChange={(e) => setImportConsent(e.target.checked)}
-              className="accent-emerald-400"
-            />
-            <span>Consent to parse Google Maps Timeline JSON / CSV files</span>
-          </label>
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={photoConsent}
-              onChange={(e) => setPhotoConsent(e.target.checked)}
-              className="accent-emerald-400"
-            />
-            <span>Consent to read photo EXIF GPS locally in-browser</span>
-          </label>
-        </div>
-
-        <div className="grid gap-4 md:grid-cols-3">
-          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-cyan-400/35 bg-cyan-400/5 p-5 text-center transition hover:bg-cyan-400/10">
-            <FileJson className="h-6 w-6 text-cyan-300" />
-            <span className="text-xs font-semibold text-white">Import Google Timeline JSON</span>
-            <input type="file" accept=".json" onChange={handleTimelineUpload} className="sr-only" />
-          </label>
-          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-blue-400/35 bg-blue-400/5 p-5 text-center transition hover:bg-blue-400/10">
-            <FileSpreadsheet className="h-6 w-6 text-blue-300" />
-            <span className="text-xs font-semibold text-white">Import Travel CSV</span>
-            <input type="file" accept=".csv" onChange={handleCsvUpload} className="sr-only" />
-          </label>
-          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-violet-400/35 bg-violet-400/5 p-5 text-center transition hover:bg-violet-400/10">
-            <Camera className="h-6 w-6 text-violet-300" />
-            <span className="text-xs font-semibold text-white">Extract Photo EXIF GPS</span>
-            <input type="file" multiple accept="image/*" onChange={handlePhotoExif} className="sr-only" />
-          </label>
-        </div>
-
-        {/* Import Job & Conflict Reconciliation History */}
-        {importJobs.length > 0 && (
-          <div className="space-y-3 border-t border-white/10 pt-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Recent Import Jobs
-            </h3>
-            {importJobs.map((job) => (
-              <div
-                key={job.id}
-                className="rounded-xl border border-white/10 bg-white/[0.02] p-3 text-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-white">
-                    {job.sourceType} · {job.recordsParsed} parsed · {job.duplicatesSkipped} duplicates skipped
-                  </span>
-                  <span className="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[10px] uppercase text-cyan-300">
-                    {job.status}
-                  </span>
-                </div>
-                {job.conflicts.map((c) => (
-                  <div
-                    key={c.id}
-                    className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2"
-                  >
-                    <span className="text-amber-100">{c.summary}</span>
-                    {c.resolution ? (
-                      <span className="text-[10px] uppercase text-emerald-300">
-                        Resolved: {c.resolution}
-                      </span>
-                    ) : (
-                      <div className="flex gap-1.5">
-                        {(['skip', 'merge', 'keep_both'] as const).map((r) => (
-                          <button
-                            key={r}
-                            type="button"
-                            onClick={() => resolveImportConflict(job.id, c.id, r)}
-                            className="rounded border border-white/20 px-2 py-0.5 text-[10px] uppercase text-white hover:bg-white/10"
-                          >
-                            {r.replace('_', ' ')}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
+      {/* Import Job & Conflict Reconciliation History (shown when imports exist) */}
+      {importJobs.length > 0 && (
+        <GlassPanel className="space-y-3 p-6">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Recent Import Jobs
+          </h3>
+          {importJobs.map((job) => (
+            <div
+              key={job.id}
+              className="rounded-xl border border-white/10 bg-white/[0.02] p-3 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-white">
+                  {job.sourceType} · {job.recordsParsed} parsed · {job.duplicatesSkipped} duplicates skipped
+                </span>
+                <span className="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[10px] uppercase text-cyan-300">
+                  {job.status}
+                </span>
               </div>
-            ))}
-          </div>
-        )}
-      </GlassPanel>
+              {job.conflicts.map((c) => (
+                <div
+                  key={c.id}
+                  className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2"
+                >
+                  <span className="text-amber-100">{c.summary}</span>
+                  {c.resolution ? (
+                    <span className="text-[10px] uppercase text-emerald-300">
+                      Resolved: {c.resolution}
+                    </span>
+                  ) : (
+                    <div className="flex gap-1.5">
+                      {(['skip', 'merge', 'keep_both'] as const).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => resolveImportConflict(job.id, c.id, r)}
+                          className="rounded border border-white/20 px-2 py-0.5 text-[10px] uppercase text-white hover:bg-white/10"
+                        >
+                          {r.replace('_', ' ')}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ))}
+        </GlassPanel>
+      )}
     </div>
   );
 }
